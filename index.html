@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101820">
+<title>Estrada Brasil — Scania R450</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:Arial,system-ui,sans-serif;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;inset:0;pointer-events:none}
+.panel{background:#06111bd9;border:1px solid #ffffff35;border-radius:12px;padding:8px 11px;backdrop-filter:blur(5px)}
+.top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:7px}
+.label{font-size:10px;letter-spacing:.12em;color:#b7c6ce}.num{font-size:20px;font-weight:900}
+#mission{position:absolute;top:82px;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#controls{position:absolute;bottom:13px;left:0;right:0;padding:0 12px;display:flex;justify-content:space-between;align-items:end}
+.group{display:flex;gap:8px}
+button{font-family:inherit;cursor:pointer}
+.ctrl{pointer-events:auto;touch-action:none;user-select:none;border:1px solid #ffffff66;border-radius:15px;background:#07131de8;color:#fff;font-size:22px;font-weight:900;width:62px;height:62px}
+.ctrl:active,.ctrl.down{background:#e5a82b;color:#101820}
+.pedal{width:73px;height:76px;font-size:11px}
+#tools{position:absolute;right:10px;top:143px;display:flex;flex-direction:column;gap:8px}
+.tool{pointer-events:auto;background:#07131de8;color:#fff;border:1px solid #ffffff55;border-radius:10px;padding:9px;font-size:11px;font-weight:bold}
+#dash{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);text-align:center;background:#09141de8;border:1px solid #ffffff33;border-radius:12px;padding:6px 17px;min-width:135px}
+#dash strong{font-size:22px}#dash small{font-size:10px;color:#bdcbd2}
+#toast{position:absolute;bottom:190px;left:50%;transform:translateX(-50%);background:#07131df0;border-radius:9px;padding:9px 13px;font-size:13px;font-weight:bold;opacity:0;transition:opacity .2s;white-space:nowrap}
+#intro{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(150deg,#07131df2,#16364bea)}
+.card{width:min(430px,100%);text-align:center;padding:25px 22px;border-radius:22px;background:#0b1a25;border:1px solid #ffffff30;box-shadow:0 20px 60px #0009}
+.truckicon{font-size:54px}h1{font-size:29px;margin:5px 0;letter-spacing:-1px}h2{font-size:12px;color:#e5a82b;letter-spacing:3px;margin:0 0 14px}
+p{font-size:14px;line-height:1.5;color:#c2cdd3}.start{pointer-events:auto;background:#e5a82b;color:#111;border:0;border-radius:12px;padding:15px 25px;font-size:17px;font-weight:900;width:100%;margin-top:10px}
+#status{font-size:11px;color:#9db0bb;margin-top:12px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="panel"><div class="label">ESTRADA BRASIL • FROTA</div><div class="num">SCANIA R 450</div><div class="label">RIO → SÃO PAULO</div></div>
+  <div class="panel" style="text-align:right"><div class="label">VELOCIDADE</div><div class="num"><span id="speed">0</span> km/h</div><div class="label">MARCHA <span id="gear">N</span></div></div>
+ </div>
+ <div id="mission" class="panel"><div class="label">ENTREGA • CARGA REFRIGERADA</div><b id="distance">312 km restantes</b></div>
+ <div id="tools"><button class="tool" id="cam">CÂMERA: EXTERNA</button><button class="tool" id="lamp">FARÓIS: OFF</button></div>
+ <div id="dash"><strong id="dashspeed">0</strong> <small>KM/H</small><br><small>SCANIA R 450</small></div>
+ <div id="controls">
+  <div class="group"><button class="ctrl" data-key="left">◀</button><button class="ctrl" data-key="right">▶</button></div>
+  <div class="group"><button class="ctrl pedal" data-key="brake">FREIO</button><button class="ctrl pedal" data-key="gas">ACELERAR</button></div>
+ </div>
+ <div id="toast"></div>
+</div>
+<div id="intro">
+ <div class="card">
+  <div class="truckicon">🚛</div><h1>ESTRADA BRASIL</h1><h2>SIMULADOR • SCANIA R 450</h2>
+  <p>Assuma o volante do Scania R 450 e faça sua primeira entrega pela rodovia brasileira.</p>
+  <p><b>Como dirigir:</b> use as setas para virar, ACELERAR para ganhar velocidade e FREIO para parar.</p>
+  <button class="start" id="start">LIGAR O MOTOR</button>
+  <div id="status">Jogo pronto para iniciar • versão compatível sem módulos externos</div>
+ </div>
+</div>
+<script>
+(function(){
+"use strict";
+var canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+var W=0,H=0,dpr=1,started=false,speed=0,lane=0,steer=0,roadOffset=0,distance=312,inside=false,lamps=false,last=0;
+var keys={left:false,right:false,gas:false,brake:false},traffic=[];
+function resize(){dpr=Math.min(window.devicePixelRatio||1,1.7);W=window.innerWidth;H=window.innerHeight;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}
+window.addEventListener('resize',resize);resize();
+function rounded(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function road(z){var y=H*.34+z*H*.76,half=W*(.07+z*.43),curve=Math.sin(roadOffset*.00035+z*2)*W*.055;return {x:W/2+curve,y:y,half:half}}
+function spawn(){traffic.push({z:Math.random()*.95+.05,lane:Math.floor(Math.random()*3)-1,type:Math.random()>.65?'truck':'car',color:['#d7dbdc','#263f52','#a52d2d','#b9a45b'][Math.floor(Math.random()*4)]})}
+for(var i=0;i<7;i++)spawn();
+function drawTree(x,y,s){ctx.fillStyle='#583d29';ctx.fillRect(x-3*s,y-16*s,6*s,18*s);ctx.fillStyle='#245a36';ctx.beginPath();ctx.arc(x,y-22*s,14*s,0,Math.PI*2);ctx.fill();ctx.fillStyle='#347247';ctx.beginPath();ctx.arc(x-7*s,y-25*s,8*s,0,Math.PI*2);ctx.fill()}
+function drawTruck(x,y,scale){
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ // trailer behind the cab
+ rounded(-39,-112,78,94,5,'#dfe4e4');ctx.fillStyle='#173c50';ctx.fillRect(-39,-25,78,5);
+ ctx.fillStyle='#25292b';for(var i=0;i<4;i++){ctx.fillRect(-43+i*27,-27,9,18)}
+ // tractor cab
+ rounded(-43,-48,86,61,10,'#b82027');rounded(-35,-72,70,39,8,'#c72b32');
+ ctx.fillStyle='#8fb8c8';ctx.beginPath();ctx.moveTo(-28,-66);ctx.lineTo(28,-66);ctx.lineTo(24,-42);ctx.lineTo(-24,-42);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#222a2e';ctx.fillRect(-39,-15,78,9);ctx.fillStyle='#c8d0d2';ctx.fillRect(-22,-12,44,3);
+ ctx.fillStyle=lamps?'#fff3bf':'#e8d9a5';ctx.fillRect(-36,-27,12,7);ctx.fillRect(24,-27,12,7);
+ ctx.fillStyle='#15191b';ctx.fillRect(-49,-25,10,34);ctx.fillRect(39,-25,10,34);
+ ctx.fillStyle='#9ca7aa';ctx.fillRect(-5,-38,10,3);
+ // side mirrors
+ ctx.fillStyle='#15191b';ctx.fillRect(-48,-68,5,20);ctx.fillRect(43,-68,5,20);
+ ctx.restore()
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ var sky=ctx.createLinearGradient(0,0,0,H*.62);sky.addColorStop(0,'#71b5d8');sky.addColorStop(1,'#d8e7d7');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H*.62);
+ ctx.fillStyle='#688d57';ctx.beginPath();ctx.moveTo(0,H*.48);for(var x=0;x<=W;x+=25)ctx.lineTo(x,H*.38+Math.sin(x*.012+roadOffset*.0001)*17);ctx.lineTo(W,H*.62);ctx.lineTo(0,H*.62);ctx.fill();
+ ctx.fillStyle='#537c49';ctx.fillRect(0,H*.53,W,H*.47);
+ var a=road(0),b=road(1);ctx.fillStyle='#44494b';ctx.beginPath();ctx.moveTo(a.x-a.half,a.y);ctx.lineTo(a.x+a.half,a.y);ctx.lineTo(b.x+b.half,b.y);ctx.lineTo(b.x-b.half,b.y);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#e7e1cb';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(a.x-a.half,a.y);ctx.lineTo(b.x-b.half,b.y);ctx.moveTo(a.x+a.half,a.y);ctx.lineTo(b.x+b.half,b.y);ctx.stroke();
+ for(var z=0;z<22;z++){var zz=((z/22+roadOffset*.00018)%1),p=road(zz),p2=road(Math.min(1,zz+.025));ctx.strokeStyle='#eee9d8';ctx.lineWidth=1+zz*2.6;ctx.beginPath();ctx.moveTo(p.x-p.half/3,p.y);ctx.lineTo(p2.x-p2.half/3,p2.y);ctx.moveTo(p.x+p.half/3,p.y);ctx.lineTo(p2.x+p2.half/3,p2.y);ctx.stroke()}
+ for(var i=0;i<15;i++){var zz=((i/15+roadOffset*.0001)%1),p=road(zz),side=i%2?1:-1;drawTree(p.x+side*(p.half+18+zz*28),p.y,zz*.9+.12)}
+ traffic.forEach(function(t){var p=road(t.z),x=p.x+t.lane*p.half*.32,y=p.y,s=.25+t.z*.9;ctx.save();ctx.translate(x,y);ctx.scale(s,s);if(t.type==='truck'){rounded(-17,-27,34,27,3,t.color);rounded(-13,-41,26,17,3,'#b9d0d7')}else{rounded(-15,-17,30,17,5,t.color);rounded(-10,-27,20,12,4,'#9bbac4')}ctx.fillStyle='#17191a';ctx.fillRect(-18,-5,5,10);ctx.fillRect(13,-5,5,10);ctx.restore()});
+ var tx=W/2+lane*W*.24+Math.sin(roadOffset*.00035)*W*.012;
+ if(inside){drawCabView()}else{drawTruck(tx,H*.91,Math.min(1.25,W/390))}
+}
+function drawCabView(){
+ // simplified first-person dashboard and windshield view
+ ctx.fillStyle='#17232a';ctx.beginPath();ctx.moveTo(0,H*.78);ctx.lineTo(0,H*.08);ctx.lineTo(W,H*.08);ctx.lineTo(W,H*.78);ctx.closePath();ctx.fill();
+ // windshield landscape
+ ctx.save();ctx.beginPath();ctx.rect(W*.08,H*.13,W*.84,H*.5);ctx.clip();
+ var a=road(0),b=road(1);ctx.fillStyle='#79b7d6';ctx.fillRect(0,H*.13,W,H*.5);ctx.fillStyle='#4f7849';ctx.fillRect(0,H*.4,W,H*.24);
+ ctx.fillStyle='#44494b';ctx.beginPath();ctx.moveTo(W*.47,H*.39);ctx.lineTo(W*.53,H*.39);ctx.lineTo(W*.9,H*.64);ctx.lineTo(W*.1,H*.64);ctx.fill();
+ for(var i=0;i<13;i++){var xx=(i/13)*W;drawTree(xx,H*.52,.3)}
+ ctx.restore();
+ ctx.fillStyle='#10191f';ctx.beginPath();ctx.moveTo(0,H*.64);ctx.lineTo(W,H*.64);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ rounded(W*.13,H*.67,W*.74,H*.12,12,'#27343b');
+ ctx.fillStyle='#e0a52a';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText('SCANIA',W/2,H*.735);
+ ctx.strokeStyle='#c2c9ca';ctx.lineWidth=7;ctx.beginPath();ctx.arc(W*.5,H*.84,Math.min(W,H)*.13,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+ ctx.fillStyle='#111';ctx.beginPath();ctx.arc(W*.5,H*.84,7,0,Math.PI*2);ctx.fill();
+}
+function toast(t){var el=document.getElementById('toast');el.textContent=t;el.style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(function(){el.style.opacity=0},1600)}
+function startGame(){if(started)return;started=true;document.getElementById('intro').style.display='none';toast('Motor ligado! Boa viagem, motorista.')}
+document.getElementById('start').addEventListener('click',startGame);
+document.getElementById('cam').addEventListener('click',function(){inside=!inside;this.textContent='CÂMERA: '+(inside?'CABINE':'EXTERNA');toast(inside?'Visão da cabine':'Visão externa')});
+document.getElementById('lamp').addEventListener('click',function(){lamps=!lamps;this.textContent='FARÓIS: '+(lamps?'ON':'OFF');toast(lamps?'Faróis ligados':'Faróis desligados')});
+document.querySelectorAll('[data-key]').forEach(function(btn){var k=btn.getAttribute('data-key');function down(e){e.preventDefault();keys[k]=true;btn.classList.add('down')}function up(e){e.preventDefault();keys[k]=false;btn.classList.remove('down')}btn.addEventListener('pointerdown',down);btn.addEventListener('pointerup',up);btn.addEventListener('pointercancel',up);btn.addEventListener('pointerleave',up)});
+window.addEventListener('keydown',function(e){if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if(e.key==='ArrowUp'||e.key==='w')keys.gas=true;if(e.key==='ArrowDown'||e.key==='s')keys.brake=true});
+window.addEventListener('keyup',function(e){if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false;if(e.key==='ArrowUp'||e.key==='w')keys.gas=false;if(e.key==='ArrowDown'||e.key==='s')keys.brake=false});
+function frame(now){var dt=Math.min((now-last)/1000||0,.04);last=now;if(started){speed=Math.max(0,Math.min(110,speed+(keys.gas?27:0)-(keys.brake?60:0)-3)*dt);steer=(keys.left?-1:0)+(keys.right?1:0);lane=Math.max(-1.25,Math.min(1.25,lane+steer*dt*(.7+speed/75)));roadOffset+=speed*dt*13;distance=Math.max(0,distance-speed*dt/3600);traffic.forEach(function(t){t.z+=dt*(.12+speed/170);if(t.z>1.1){t.z=-.12;t.lane=Math.floor(Math.random()*3)-1}});document.getElementById('speed').textContent=Math.round(speed);document.getElementById('dashspeed').textContent=Math.round(speed);document.getElementById('gear').textContent=speed<1?'N':speed<20?'2':speed<40?'4':speed<60?'6':speed<85?'8':'12';document.getElementById('distance').textContent=distance>0?Math.ceil(distance)+' km restantes':'ENTREGA CONCLUÍDA!'}draw();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
